@@ -1,7 +1,13 @@
 # Grafana dashboard
 
-Export the dashboard JSON (Dashboard → Share/Export → Export → Save to file) to
-`grafana/deliverable8dashboard.json`. That file is not created yet.
+Dashboard exports live here:
+
+- `grafana/deliverable8dashboard.json`: metrics dashboard (Deliverable 8)
+- `grafana/deliverable9dashboard.json`: metrics + logs dashboard (Deliverable 9). Must be exported
+  from Grafana (Dashboard → Export → Export as code / Export as JSON) after the log panels are added.
+
+**Public dashboards don't support template variables.** Hard-code the data source and
+`source`/`component` values in every query, or the public link shows "Internal Server Error".
 
 Metrics come from `src/metrics.js`, pushed as OTLP to Grafana Cloud every 10s.
 Filter on `source="jwt-pizza-service"` (prod) or `source="jwt-pizza-service-dev"` (local).
@@ -34,3 +40,23 @@ Expected names; adjust to what Explore shows.
 | Pizza creation latency (ms) | Time series | `avg(pizza_creation_latency_milliseconds{source="$source"})` |
 
 `$source` is a dashboard variable (Custom: `jwt-pizza-service,jwt-pizza-service-dev`); or hard-code the value.
+
+## Logs (Deliverable 9)
+
+Logs come from `src/logger.js`, pushed to Grafana Cloud Loki. Every entry has the labels
+`component` (`jwt-pizza-service` in prod, `jwt-pizza-service-dev` locally), `level`
+(`info` / `warn` / `error`) and `type` (`http` / `db` / `factory` / `exception`).
+The log line is JSON, so `| json` turns its fields into labels you can filter on.
+
+Data source: `grafanacloud-<stack>-logs`. Check in **Explore** with `{component="jwt-pizza-service"}`.
+
+| Panel | Type | LogQL |
+| --- | --- | --- |
+| HTTP requests | Logs | `{component="jwt-pizza-service", type="http"} \| json` |
+| Database queries | Logs | `{component="jwt-pizza-service", type="db"} \| json` |
+| Factory requests | Logs | `{component="jwt-pizza-service", type="factory"} \| json` |
+| Exceptions | Logs | `{component="jwt-pizza-service", type="exception"} \| json` |
+| Log volume by type | Time series (bars) | `sum by (type) (count_over_time({component="jwt-pizza-service"}[1m]))` |
+
+Useful filters: `{component="jwt-pizza-service", type="http"} | json | statusCode >= 400`,
+`{component="jwt-pizza-service", level="error"}`.

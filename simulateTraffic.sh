@@ -1,5 +1,5 @@
 #!/bin/bash
-# Simulate JWT Pizza traffic so every Grafana metric has data.
+# Simulate JWT Pizza traffic so every Grafana metric and log type has data.
 # Usage: ./simulateTraffic.sh <host>      e.g. ./simulateTraffic.sh https://pizza-service.example.com
 # Requires curl and jq. Expects the seed users from generateData.sh (d@jwt.com / f@jwt.com).
 
@@ -90,6 +90,16 @@ while true; do
   curl -s -o /dev/null -X DELETE "$host/api/auth"
   echo "Unauthorized PUT + DELETE"
   sleep 30
+done &
+
+# Logging: unauthenticated reads, 401s, a malformed body (exception) and an unknown endpoint every 20s
+while true; do
+  curl -s -o /dev/null "$host/api/franchise"
+  curl -s -o /dev/null "$host/api/order"
+  curl -s -o /dev/null -X POST "$host/api/auth" -H 'Content-Type: application/json' -d '{bad json'
+  curl -s -o /dev/null "$host/api/does-not-exist"
+  echo "Unauthenticated franchise read, 401 order list, malformed JSON, unknown endpoint"
+  sleep 20
 done &
 
 wait
