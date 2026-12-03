@@ -73,6 +73,20 @@ test('counts requests by method and records latency', async () => {
   expect(pointValue(metrics.buildPayload(), 'service_latency')).toBe(0);
 });
 
+test('counts responses by method and status', async () => {
+  const count = (payload, method, status) => points(findMetric(payload, 'http_responses')).find((p) => attr(p, 'method') === method && attr(p, 'status') === status)?.asDouble;
+  const app = testApp();
+  const before = metrics.buildPayload();
+  await request(app).put('/auth').send({ ok: false });
+  await request(app).patch('/thing');
+  const after = metrics.buildPayload();
+
+  expect(count(after, 'PUT', '404') - count(before, 'PUT', '404')).toBe(1);
+  expect(count(after, 'OTHER', '200')).toBeGreaterThan(0);
+  // Error series exist before the first error
+  expect(count(before, 'POST', '500')).toBe(0);
+});
+
 test('tracks auth attempts and active users', async () => {
   const app = testApp();
   const before = metrics.buildPayload();

@@ -83,17 +83,18 @@ orderRouter.post(
     const order = await DB.addDinerOrder(req.user, orderReq);
     const factoryReq = { diner: { id: req.user.id, name: req.user.name, email: req.user.email }, order };
     const start = Date.now();
-    let r, j;
+    let r, j, rawBody;
     try {
       r = await fetch(`${config.factory.url}/api/order`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', authorization: `Bearer ${config.factory.apiKey}` },
         body: JSON.stringify(factoryReq),
       });
-      j = await r.json();
+      rawBody = await r.text();
+      j = JSON.parse(rawBody);
       logger.factoryLogger(factoryReq, j, r.status, req.user);
     } catch (err) {
-      logger.factoryLogger(factoryReq, { error: err.message }, r?.status, req.user);
+      logger.factoryLogger(factoryReq, { error: err.message, cause: err.cause?.message, body: rawBody }, r?.status, req.user);
       metrics.pizzaPurchase(false, Date.now() - start, 0, 0);
       throw err;
     }

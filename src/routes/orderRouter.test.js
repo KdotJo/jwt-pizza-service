@@ -1,5 +1,6 @@
 const request = require('supertest');
 const app = require('../service');
+const logger = require('../logger.js');
 const { randomName, createAdminUser, registerUser, login } = require('../testUtils.js');
 
 // Longer timeout when debugging in VS Code
@@ -47,7 +48,7 @@ afterEach(() => {
 
 // Fake the Pizza Factory so tests never call the real one
 function mockFactory(ok, body) {
-  return jest.spyOn(global, 'fetch').mockResolvedValue({ ok, json: async () => body });
+  return jest.spyOn(global, 'fetch').mockResolvedValue(new Response(JSON.stringify(body), { status: ok ? 200 : 500 }));
 }
 
 // Order body for one pizza
@@ -112,6 +113,15 @@ describe('orders', () => {
     const res = await request(app).post('/api/order').set('Authorization', `Bearer ${dinerToken}`).send(orderRequest());
     expect(res.status).toBe(500);
     expect(res.body.message).toBe('factory down');
+  });
+
+  test('logs the full factory body when it is not JSON', async () => {
+    const factoryLogger = jest.spyOn(logger, 'factoryLogger');
+    jest.spyOn(global, 'fetch').mockResolvedValue(new Response('<h1>502 Bad Gateway</h1>', { status: 502 }));
+
+    const res = await request(app).post('/api/order').set('Authorization', `Bearer ${dinerToken}`).send(orderRequest());
+    expect(res.status).toBe(500);
+    expect(factoryLogger).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ body: '<h1>502 Bad Gateway</h1>' }), 502, expect.anything());
   });
 
   test('create order with unknown menu item', async () => {

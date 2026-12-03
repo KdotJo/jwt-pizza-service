@@ -12,6 +12,13 @@ const startTimeUnixNano = nowNano();
 
 // Cumulative counters (never reset, so Grafana can use rate()/increase())
 const requests = { GET: 0, PUT: 0, POST: 0, DELETE: 0, OTHER: 0 };
+// "METHOD status" -> count. Common pairs start at 0 so increase() sees the first error.
+const responses = {};
+for (const method of METHODS) {
+  for (const status of [200, 400, 401, 403, 404, 500]) {
+    responses[`${method} ${status}`] = 0;
+  }
+}
 const authAttempts = { success: 0, failure: 0 };
 const pizza = { sold: 0, failures: 0, revenue: 0 };
 
@@ -47,6 +54,8 @@ function requestTracker(req, res, next) {
     try {
       const method = METHODS.includes(req.method) ? req.method : 'OTHER';
       requests[method]++;
+      const key = `${method} ${res.statusCode}`;
+      responses[key] = (responses[key] ?? 0) + 1;
       latency.service.sum += Number(process.hrtime.bigint() - start) / 1e6;
       latency.service.count++;
       if (req.user && !req.metricsLoggedOut) {
@@ -142,6 +151,14 @@ function buildPayload() {
   const t = nowNano();
   const metrics = [
     sum('http_requests', '1', [...METHODS, 'OTHER'].map((method) => dataPoint(requests[method], { method }, t))),
+    sum(
+      'http_responses',
+      '1',
+      Object.entries(responses).map(([key, count]) => {
+        const [method, status] = key.split(' ');
+        return dataPoint(count, { method, status }, t);
+      })
+    ),
     sum(
       'auth_attempts',
       '1',
