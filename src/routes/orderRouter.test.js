@@ -129,7 +129,8 @@ describe('orders', () => {
     const order = { ...orderRequest(), items: [{ menuId: 999999999, description: 'ghost', price: 1 }] };
 
     const res = await request(app).post('/api/order').set('Authorization', `Bearer ${dinerToken}`).send(order);
-    expect(res.status).toBe(500);
+    // Unknown menu item is a client error (400), and the factory is never called
+    expect(res.status).toBe(400);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 

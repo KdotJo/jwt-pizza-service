@@ -13,11 +13,19 @@ app.use(logger.httpLogger);
 app.use(express.json());
 app.use(metrics.requestTracker);
 app.use(setAuthUser);
+// Only reflect the Origin when it is on the allowlist, and only then with credentials.
+// Stops any site from making credentialed cross-origin calls.
+const allowedOrigins = (process.env.CORS_ORIGINS || 'https://pizza.kalokjo.click').split(',').map((o) => o.trim());
 app.use((req, res, next) => {
-  res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+  const origin = req.headers.origin;
+  if (origin && allowedOrigins.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
 
@@ -32,7 +40,7 @@ apiRouter.use('/docs', (req, res) => {
   res.json({
     version: version.version,
     endpoints: [...authRouter.docs, ...userRouter.docs, ...orderRouter.docs, ...franchiseRouter.docs],
-    config: { factory: config.factory.url, db: config.db.connection.host },
+    config: { factory: config.factory.url },
   });
 });
 
@@ -52,7 +60,12 @@ app.use('*', (req, res) => {
 // Default error handler for all exceptions and errors.
 app.use((err, req, res, next) => {
   logger.unhandledErrorLogger(err, req);
-  res.status(err.statusCode ?? 500).json({ message: err.message, stack: err.stack });
+  // Never leak stack traces / internal paths to clients in production
+  const body = { message: err.message };
+  if (process.env.NODE_ENV !== 'production') {
+    body.stack = err.stack;
+  }
+  res.status(err.statusCode ?? 500).json(body);
   next();
 });
 

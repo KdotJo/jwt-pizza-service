@@ -7,6 +7,31 @@ const metrics = require('../metrics.js');
 
 const authRouter = express.Router();
 
+// Simple in-memory rate limiter to slow credential brute force / account spraying.
+// Production should use a shared store (Redis) and `app.set('trust proxy', ...)` so
+// req.ip is the real client behind the ALB. Disabled under test.
+const attempts = new Map();
+function rateLimit({ windowMs, max }) {
+  return (req, res, next) => {
+    if (process.env.NODE_ENV === 'test') return next();
+    const key = req.ip || req.socket?.remoteAddress || 'unknown';
+    const now = Date.now();
+    let rec = attempts.get(key);
+    if (!rec || now > rec.reset) {
+      rec = { count: 0, reset: now + windowMs };
+      attempts.set(key, rec);
+    }
+    rec.count += 1;
+    if (rec.count > max) {
+      const retry = Math.ceil((rec.reset - now) / 1000);
+      res.setHeader('Retry-After', retry);
+      return res.status(429).json({ message: 'too many requests, try again later' });
+    }
+    next();
+  };
+}
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20 });
+
 authRouter.docs = [
   {
     method: 'POST',
@@ -38,7 +63,7 @@ async function setAuthUser(req, res, next) {
     try {
       if (await DB.isLoggedIn(token)) {
         // Check the database to make sure the token is valid.
-        req.user = jwt.verify(token, config.jwtSecret);
+        req.user = jwt.verify(token, config.jwtSecret, { algorithms: ['HS256'] });
         req.user.isRole = (role) => !!req.user.roles.find((r) => r.role === role);
       }
     } catch {
@@ -59,6 +84,7 @@ authRouter.authenticateToken = (req, res, next) => {
 // register
 authRouter.post(
   '/',
+  loginLimiter,
   metrics.authTracker,
   asyncHandler(async (req, res) => {
     const { name, email, password } = req.body;
@@ -74,6 +100,7 @@ authRouter.post(
 // login
 authRouter.put(
   '/',
+  loginLimiter,
   metrics.authTracker,
   asyncHandler(async (req, res) => {
     const { email, password } = req.body;
@@ -95,7 +122,8 @@ authRouter.delete(
 );
 
 async function setAuth(user) {
-  const token = jwt.sign(user, config.jwtSecret);
+  // Pin the algorithm (blocks alg-confusion) and give tokens a finite lifetime
+  const token = jwt.sign(user, config.jwtSecret, { algorithm: 'HS256', expiresIn: '7d' });
   await DB.loginUser(user.id, token);
   return token;
 }

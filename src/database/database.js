@@ -213,11 +213,20 @@ class DB {
     try {
       const orderResult = await this.query(connection, `INSERT INTO dinerOrder (dinerId, franchiseId, storeId, date) VALUES (?, ?, ?, now())`, [user.id, order.franchiseId, order.storeId]);
       const orderId = orderResult.insertId;
+      // Trust only the server's menu for price. A client-supplied price is ignored
+      // so a diner can't buy a pizza for an arbitrary amount (business-logic abuse).
+      const items = [];
       for (const item of order.items) {
-        const menuId = await this.getID(connection, 'id', item.menuId, 'menu');
-        await this.query(connection, `INSERT INTO orderItem (orderId, menuId, description, price) VALUES (?, ?, ?, ?)`, [orderId, menuId, item.description, item.price]);
+        const [menuItem] = await this.query(connection, `SELECT id, title, price FROM menu WHERE id=?`, [item.menuId]);
+        if (!menuItem) {
+          throw new StatusCodeError(`unknown menu item ${item.menuId}`, 400);
+        }
+        const line = { menuId: menuItem.id, description: item.description ?? menuItem.title, price: menuItem.price };
+        await this.query(connection, `INSERT INTO orderItem (orderId, menuId, description, price) VALUES (?, ?, ?, ?)`, [orderId, line.menuId, line.description, line.price]);
+        items.push(line);
       }
-      return { ...order, id: orderId };
+      // Return server-priced items so the factory call and metrics use real prices
+      return { ...order, items, id: orderId };
     } finally {
       connection.end();
     }
